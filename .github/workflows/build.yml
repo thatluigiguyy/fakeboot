@@ -7,30 +7,38 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
-      VERSION: "1.0.0"
+      VERSION: "1.1.0"
     steps:
       - uses: actions/checkout@v4
       - name: Package
         run: |
           brew install -q ldid-procursus dpkg
           D=deb/var/jb/Library/MobileSubstrate/DynamicLibraries; mkdir -p "$D" deb/DEBIAN
+          # Prank 1: fake spinner
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -fobjc-arc -O2 \
             -dynamiclib -install_name /var/jb/Library/MobileSubstrate/DynamicLibraries/A8Spinner.dylib \
             -framework UIKit -framework Foundation \
             -o "$D/A8Spinner.dylib" tweak/A8Spinner.m
           ldid -S "$D/A8Spinner.dylib"
           echo '{ Filter = { Bundles = ( "com.apple.springboard" ); }; }' > "$D/A8Spinner.plist"
-          plutil -lint "$D/A8Spinner.plist"
-          printf 'Package: com.luigiandclaude.fakeboot\nName: FakeBoot\nVersion: %s\nArchitecture: iphoneos-arm64\nSection: Tweaks\nMaintainer: Luigi and Claude\nAuthor: Luigi and Claude\nDepends: mobilesubstrate, firmware (>= 15.0)\nDescription: A prank endless-respring spinner, armed on command\n' "$VERSION" > deb/DEBIAN/control
-          chmod 755 "$D/A8Spinner.dylib"; chmod 644 "$D/A8Spinner.plist"
+          # Prank 2: real RAM respring loop
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -fobjc-arc -O2 \
+            -dynamiclib -install_name /var/jb/Library/MobileSubstrate/DynamicLibraries/A8RamLoop.dylib \
+            -framework Foundation \
+            -o "$D/A8RamLoop.dylib" tweak/A8RamLoop.m
+          ldid -S "$D/A8RamLoop.dylib"
+          echo '{ Filter = { Bundles = ( "com.apple.springboard" ); }; }' > "$D/A8RamLoop.plist"
+          plutil -lint "$D/A8Spinner.plist" "$D/A8RamLoop.plist"
+          printf 'Package: com.luigiandclaude.fakeboot\nName: FakeBoot\nVersion: %s\nArchitecture: iphoneos-arm64\nSection: Tweaks\nMaintainer: Luigi and Claude\nAuthor: Luigi and Claude\nDepends: mobilesubstrate, firmware (>= 15.0)\nDescription: Two armed-on-command boot pranks: a fake spinner and a real RAM respring loop\n' "$VERSION" > deb/DEBIAN/control
+          chmod 755 "$D/A8Spinner.dylib" "$D/A8RamLoop.dylib"; chmod 644 "$D/A8Spinner.plist" "$D/A8RamLoop.plist"
           dpkg-deb --root-owner-group -Zgzip -b deb fakeboot.deb
-          dpkg-deb -I fakeboot.deb; lipo -info "$D/A8Spinner.dylib"
+          dpkg-deb -I fakeboot.deb; dpkg-deb -c fakeboot.deb
       - name: Save
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create latest -R "$GITHUB_REPOSITORY" --title "FakeBoot" --notes "The prank spinner"
+          gh release view latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create latest -R "$GITHUB_REPOSITORY" --title "FakeBoot" --notes "The prank pack"
           [ -f fakeboot.deb ] && gh release upload latest fakeboot.deb -R "$GITHUB_REPOSITORY" --clobber || true
